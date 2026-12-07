@@ -1,56 +1,64 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:ecommerceapp1/product_controller.dart';
+
+import '../../controllers/product_controller.dart';
+import '../../models/product.dart';
+import '../../services/api_client.dart';
+import '../../widgets/feedback.dart';
+import '../../widgets/product_image.dart';
 import 'product_form_dialog.dart';
 
-class ProductsManagement extends StatelessWidget {
+class ProductsManagement extends StatefulWidget {
   const ProductsManagement({super.key});
+
+  @override
+  State<ProductsManagement> createState() => _ProductsManagementState();
+}
+
+class _ProductsManagementState extends State<ProductsManagement> {
+  final controller = Get.find<ProductController>();
 
   Future<void> showProductForm(
     BuildContext context,
     ProductController controller, {
-    Map<String, dynamic>? product,
+    Product? product,
   }) async {
-    final result = await showDialog<Map<String, dynamic>>(
+    final result = await showDialog<ProductInput>(
       context: context,
       builder: (context) => ProductFormDialog(product: product),
     );
 
     if (result == null || !context.mounted) return;
 
-    final bool saved;
-
-    if (product == null) {
-      saved = await controller.addProduct(result);
-    } else {
-      saved = await controller.updateProduct(product['id'].toString(), result);
+    try {
+      if (product == null) {
+        await controller.addProduct(result);
+      } else {
+        await controller.updateProduct(product.id, result);
+      }
+      if (context.mounted) {
+        showMessage(
+          context,
+          product == null
+              ? 'Product added successfully'
+              : 'Product updated successfully',
+        );
+      }
+    } on ApiException catch (error) {
+      if (context.mounted) showMessage(context, error.message);
     }
-
-    if (!context.mounted) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          saved
-              ? product == null
-                    ? 'Product added successfully'
-                    : 'Product updated successfully'
-              : 'Could not save product',
-        ),
-      ),
-    );
   }
 
   Future<void> deleteProduct(
     BuildContext context,
     ProductController controller,
-    Map<String, dynamic> product,
+    Product product,
   ) async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Delete Product'),
-        content: Text('Are you sure you want to delete ${product['title']}?'),
+        content: Text('Are you sure you want to delete ${product.title}?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -67,28 +75,21 @@ class ProductsManagement extends StatelessWidget {
         ],
       ),
     );
-
     if (confirm != true || !context.mounted) return;
 
-    final saved = await controller.deleteProduct(product['id'].toString());
-
-    if (!context.mounted) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          saved ? 'Product deleted successfully' : 'Could not delete product',
-        ),
-      ),
-    );
+    try {
+      await controller.deleteProduct(product.id);
+      if (context.mounted) showMessage(context, 'Product deleted successfully');
+    } on ApiException catch (error) {
+      if (context.mounted) showMessage(context, error.message);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final controller = Get.find<ProductController>();
-
     return Padding(
       padding: const EdgeInsets.all(16),
+
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -102,60 +103,76 @@ class ProductsManagement extends StatelessWidget {
             style: TextStyle(color: Colors.grey),
           ),
           const SizedBox(height: 12),
+
           SizedBox(
             width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: () => showProductForm(context, controller),
-              icon: const Icon(Icons.add),
-              label: const Text('Add Product'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.black,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 12),
+
+            child: Obx(
+              () => ElevatedButton.icon(
+                onPressed: controller.saving.value
+                    ? null
+                    : () => showProductForm(context, controller),
+                icon: const Icon(Icons.add),
+                label: const Text('Add Product'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.black,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
               ),
             ),
           ),
           const SizedBox(height: 12),
+
           Expanded(
             child: Obx(() {
-              final products = controller.products;
-
+              if (controller.loading.value) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final error = controller.error.value;
+              if (error != null) {
+                return LoadError(error, onRetry: controller.loadProducts);
+              }
+              final saving = controller.saving.value;
+              final products = controller.products.toList();
               if (products.isEmpty) {
                 return const Center(child: Text('No products available'));
               }
 
               return ListView.builder(
                 itemCount: products.length,
+
                 itemBuilder: (context, index) {
                   final product = products[index];
 
                   return Card(
                     margin: const EdgeInsets.only(bottom: 12),
+
                     child: ListTile(
                       contentPadding: const EdgeInsets.all(10),
-                      leading: Image.asset(
-                        product['image']?.toString() ?? '',
+
+                      leading: ProductImage(
+                        product.image,
                         width: 55,
                         height: 55,
-                        fit: BoxFit.contain,
-                        errorBuilder: (context, error, stackTrace) {
-                          return const SizedBox(
-                            width: 55,
-                            height: 55,
-                            child: Icon(Icons.image_not_supported_outlined),
-                          );
-                        },
+                        placeholder: const Icon(
+                          Icons.image_not_supported_outlined,
+                        ),
                       ),
                       title: Text(
-                        product['title']?.toString() ?? 'No title',
+                        product.title,
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
+
                       subtitle: Text(
-                        '${product['subtitle'] ?? ''}\n'
-                        'Price: \$${product['price']}',
+                        '${product.subtitle}\n'
+                        'Price: ${formatPrice(product.price)}',
                       ),
+
                       isThreeLine: true,
+
                       trailing: PopupMenuButton<String>(
+                        enabled: !saving,
                         onSelected: (value) {
                           if (value == 'edit') {
                             showProductForm(

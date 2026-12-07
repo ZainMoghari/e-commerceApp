@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 
-class ProductFormDialog extends StatefulWidget {
-  final Map<String, dynamic>? product;
+import '../../models/product.dart';
 
+class ProductFormDialog extends StatefulWidget {
+  final Product? product;
   const ProductFormDialog({super.key, this.product});
 
   @override
@@ -20,16 +21,10 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
   void initState() {
     super.initState();
 
-    titleController = TextEditingController(
-      text: widget.product?['title']?.toString() ?? '',
-    );
-
-    subtitleController = TextEditingController(
-      text: widget.product?['subtitle']?.toString() ?? '',
-    );
-
+    titleController = TextEditingController(text: widget.product?.title);
+    subtitleController = TextEditingController(text: widget.product?.subtitle);
     priceController = TextEditingController(
-      text: widget.product?['price']?.toString() ?? '',
+      text: widget.product?.price.toString(),
     );
   }
 
@@ -43,15 +38,16 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
 
   void saveForm() {
     if (!formKey.currentState!.validate()) return;
-
     final price = double.parse(priceController.text.trim());
 
-    Navigator.pop(context, <String, dynamic>{
-      'title': titleController.text.trim(),
-      'subtitle': subtitleController.text.trim(),
-      'price': price,
-      'image': widget.product?['image'] ?? 'images/headphone.png',
-    });
+    Navigator.pop(
+      context,
+      ProductInput(
+        title: titleController.text.trim(),
+        subtitle: subtitleController.text.trim(),
+        price: price,
+      ),
+    );
   }
 
   @override
@@ -60,13 +56,16 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
       title: Text(widget.product == null ? 'Add Product' : 'Edit Product'),
       content: Form(
         key: formKey,
+
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextFormField(
                 controller: titleController,
+
                 decoration: const InputDecoration(labelText: 'Product Name'),
+
                 validator: (value) {
                   if (value == null || value.trim().isEmpty) {
                     return 'Enter product name';
@@ -74,6 +73,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                   return null;
                 },
               ),
+
               TextFormField(
                 controller: subtitleController,
                 decoration: const InputDecoration(labelText: 'Description'),
@@ -86,17 +86,16 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
               ),
               TextFormField(
                 controller: priceController,
+
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
                 decoration: const InputDecoration(labelText: 'Price'),
                 validator: (value) {
                   final price = double.tryParse(value ?? '');
-
-                  if (price == null || price <= 0) {
+                  if (price == null || !price.isFinite || price <= 0) {
                     return 'Enter a valid price';
                   }
-
                   return null;
                 },
               ),

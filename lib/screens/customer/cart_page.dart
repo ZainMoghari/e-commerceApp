@@ -1,13 +1,18 @@
-import 'package:ecommerceapp1/cart_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:ecommerceapp1/CheckoutPage.dart';
+
+import '../../controllers/cart_controller.dart';
+import '../../services/api_client.dart';
+import '../../widgets/cart_icon.dart';
+import '../../widgets/feedback.dart';
+import '../../widgets/product_image.dart';
+import 'checkout_page.dart';
+import 'profile.dart';
 
 class CartPage extends StatelessWidget {
   CartPage({super.key});
 
   final CartController cart = Get.find<CartController>();
-
   static const bg = Color(0xFFFFF7FF);
   static const cardColor = Color(0xFFF7F1F9);
   static const orange = Color(0xFFFF9800);
@@ -16,6 +21,41 @@ class CartPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: bg,
+
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: 1,
+        iconSize: 25,
+        selectedItemColor: Colors.black,
+        unselectedItemColor: Colors.grey,
+        showSelectedLabels: false,
+        showUnselectedLabels: false,
+        type: BottomNavigationBarType.fixed,
+        onTap: (index) {
+          if (index == 0) {
+            Navigator.popUntil(context, (route) => route.isFirst);
+          } else if (index == 2) {
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(builder: (context) => const ProfilePage()),
+            );
+          }
+        },
+        items: [
+          const BottomNavigationBarItem(
+            icon: Icon(Icons.home_outlined),
+            label: 'Home',
+          ),
+
+          BottomNavigationBarItem(
+            icon: CartIcon(cart: cart),
+            label: 'Cart',
+          ),
+          const BottomNavigationBarItem(
+            icon: Icon(Icons.person_outline),
+            label: 'Profile',
+          ),
+        ],
+      ),
       appBar: AppBar(
         backgroundColor: bg,
         elevation: 0,
@@ -24,13 +64,22 @@ class CartPage extends StatelessWidget {
           'My Cart',
           style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
         ),
+
         leading: IconButton(
           icon: const Icon(Icons.arrow_back, color: Colors.black),
           onPressed: () => Navigator.pop(context),
         ),
       ),
+
       body: Obx(() {
-        if (cart.items.isEmpty) {
+        final busy = cart.busy.value;
+        final error = cart.error.value;
+        final currentCart = cart.cart.value;
+        if (currentCart == null && busy) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (error != null) return LoadError(error, onRetry: cart.loadCart);
+        if (currentCart == null || currentCart.items.isEmpty) {
           return const Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -50,16 +99,16 @@ class CartPage extends StatelessWidget {
             ),
           );
         }
-
         return Column(
           children: [
             Expanded(
               child: ListView.builder(
                 padding: const EdgeInsets.all(16),
-                itemCount: cart.items.length,
-                itemBuilder: (context, index) {
-                  final item = cart.items[index];
+                itemCount: currentCart.items.length,
 
+                itemBuilder: (context, index) {
+                  final item = currentCart.items[index];
+                  final product = item.product;
                   return Container(
                     margin: const EdgeInsets.only(bottom: 14),
                     padding: const EdgeInsets.all(12),
@@ -83,18 +132,16 @@ class CartPage extends StatelessWidget {
                             color: bg,
                             borderRadius: BorderRadius.circular(12),
                           ),
+
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(12),
-                            child: Image.asset(
-                              item.image,
-                              fit: BoxFit.contain,
-                              errorBuilder: (context, error, stackTrace) {
-                                return const Icon(
-                                  Icons.image_outlined,
-                                  size: 40,
-                                  color: Colors.grey,
-                                );
-                              },
+                            child: ProductImage(
+                              product.image,
+                              placeholder: const Icon(
+                                Icons.image_outlined,
+                                size: 40,
+                                color: Colors.grey,
+                              ),
                             ),
                           ),
                         ),
@@ -102,25 +149,29 @@ class CartPage extends StatelessWidget {
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
+
                             children: [
                               Text(
-                                item.name,
+                                product.title,
                                 style: const TextStyle(
                                   fontSize: 17,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
                               const SizedBox(height: 5),
-                              const Text(
-                                'Description',
-                                style: TextStyle(
+                              Text(
+                                product.subtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
                                   color: Colors.grey,
                                   fontSize: 12,
                                 ),
                               ),
                               const SizedBox(height: 7),
+
                               Text(
-                                '\$${item.price.toStringAsFixed(0)}',
+                                formatPrice(product.price),
                                 style: const TextStyle(
                                   color: orange,
                                   fontSize: 17,
@@ -132,7 +183,15 @@ class CartPage extends StatelessWidget {
                                 children: [
                                   quantityButton(
                                     Icons.remove,
-                                    () => cart.decrease(item.id),
+                                    busy
+                                        ? null
+                                        : () => changeCart(
+                                            context,
+                                            () => cart.updateQuantity(
+                                              item,
+                                              item.quantity - 1,
+                                            ),
+                                          ),
                                   ),
                                   Padding(
                                     padding: const EdgeInsets.symmetric(
@@ -145,15 +204,28 @@ class CartPage extends StatelessWidget {
                                       ),
                                     ),
                                   ),
+
                                   quantityButton(
                                     Icons.add,
-                                    () => cart.increase(item.id),
+                                    busy
+                                        ? null
+                                        : () => changeCart(
+                                            context,
+                                            () => cart.updateQuantity(
+                                              item,
+                                              item.quantity + 1,
+                                            ),
+                                          ),
                                   ),
+
                                   const Spacer(),
                                   IconButton(
-                                    onPressed: () {
-                                      cart.removeItem(item.id);
-                                    },
+                                    onPressed: busy
+                                        ? null
+                                        : () => changeCart(
+                                            context,
+                                            () => cart.removeItem(product.id),
+                                          ),
                                     icon: const Icon(
                                       Icons.delete_outline,
                                       color: Colors.redAccent,
@@ -176,10 +248,12 @@ class CartPage extends StatelessWidget {
                 color: bg,
                 border: Border(top: BorderSide(color: Color(0xFFEAE4EA))),
               ),
+
               child: SafeArea(
                 top: false,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
+
                   children: [
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -205,8 +279,9 @@ class CartPage extends StatelessWidget {
                             fontWeight: FontWeight.bold,
                           ),
                         ),
+
                         Text(
-                          '\$${cart.totalPrice.toStringAsFixed(0)}',
+                          formatPrice(currentCart.total),
                           style: const TextStyle(
                             fontSize: 22,
                             color: orange,
@@ -220,14 +295,16 @@ class CartPage extends StatelessWidget {
                       width: double.infinity,
                       height: 48,
                       child: ElevatedButton(
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => const CheckoutPage(),
-                            ),
-                          );
-                        },
+                        onPressed: busy
+                            ? null
+                            : () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (context) => const CheckoutPage(),
+                                  ),
+                                );
+                              },
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.black,
                           foregroundColor: Colors.white,
@@ -251,7 +328,18 @@ class CartPage extends StatelessWidget {
     );
   }
 
-  Widget quantityButton(IconData icon, VoidCallback onPressed) {
+  Future<void> changeCart(
+    BuildContext context,
+    Future<void> Function() change,
+  ) async {
+    try {
+      await change();
+    } on ApiException catch (error) {
+      if (context.mounted) showMessage(context, error.message);
+    }
+  }
+
+  Widget quantityButton(IconData icon, VoidCallback? onPressed) {
     return InkWell(
       onTap: onPressed,
       child: Container(
