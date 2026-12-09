@@ -50,23 +50,27 @@ class OrderController extends GetxController {
     }
   }
 
-  Future<Order> checkout({String? paymentToken}) async {
-    // A future payment SDK supplies this token. Card fields stay in the payment SDK.
-    if (paymentToken == null || paymentToken.trim().isEmpty) {
-      throw const ApiException('Online payments are not available yet.');
-    }
-    if (loading.value || saving.value) {
-      throw const ApiException(
-        'Please wait for the orders to finish updating.',
-      );
-    }
-    saving.value = true;
-    try {
-      final order = await _service.checkout(paymentToken);
-      if (!isClosed) orders.insert(0, order);
-      return order;
-    } finally {
-      if (!isClosed) saving.value = false;
-    }
+  
+Future<Order> checkout({String? paymentToken}) async {
+  if (loading.value || saving.value) {
+    throw const ApiException(
+      'Please wait for the orders to finish updating.',
+    );
   }
+
+  saving.value = true;
+
+  try {
+    final order = await _service.checkout(paymentToken ?? '');
+
+    if (!isClosed) {
+      orders.insert(0, order);
+    }
+
+    return order;
+  } finally {
+    if (!isClosed) saving.value = false;
+  }
+}
+
 }
