@@ -1,5 +1,5 @@
 class ApiConfig {
-  static const baseUrl = String.fromEnvironment('API_BASE_URL');
+  static const baseUrl = 'http://localhost/ecommerce_api';
   static const timeout = Duration(seconds: 15);
 }
 
@@ -16,6 +16,7 @@ class ApiEndpoints {
   static const orders = '/orders';
   static const adminOrders = '/admin/orders';
   static const adminProducts = '/admin/products';
+
 
   static String product(String id) =>
       '$adminProducts/${Uri.encodeComponent(id)}';
